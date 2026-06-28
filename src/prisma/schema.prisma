@@ -1,0 +1,626 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum UserStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ExamType {
+  TEST
+  WRITING
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+enum NotificationType {
+  NEW_EXAM
+  NEW_MATERIAL
+  DEADLINE
+  GRADE
+  GENERAL
+  COMMENT
+  INDEPENDENT
+  SCHEDULE
+}
+
+model User {
+  id                  String     @id @default(cuid())
+  email               String?    @unique
+  username            String?    @unique
+  name                String
+  password            String?
+  role                Role
+  status              UserStatus @default(VERIFIED)
+  avatar              String?
+  isActive            Boolean    @default(true)
+  lastLogin           DateTime?
+  approvedBy          String?
+  approvedAt          DateTime?
+
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  approver            User?      @relation("ApprovedStudents", fields: [approvedBy], references: [id])
+  approvedStudents    User[]     @relation("ApprovedStudents")
+  studentProfile      StudentProfile?
+  teacherProfile      TeacherProfile?
+  notifications       Notification[]
+  activityLogs        ActivityLog[]
+  sessions            Session[]
+  webauthnCredentials WebAuthnCredential[]
+  comments            Comment[]
+
+  @@index([status])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+model StudentProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  studentId String?
+  groupId   String?
+  faceData  String?  @db.Text
+  faceVerified Boolean @default(false)
+  stars     Int      @default(0)
+  streak    Int      @default(0)
+  lastDailyLogin DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group       Group?       @relation(fields: [groupId], references: [id])
+  submissions Submission[]
+  exerciseSubmissions ExerciseSubmission[]
+  resourceProgress    ResourceProgress[]
+  independentSubmissions IndependentSubmission[]
+  aiQuizSubmissions   AiQuizSubmission[]
+  weakTopics          String?  @db.Text // JSON: { "materialId:topic": errorCount }
+
+  @@index([groupId])
+  @@index([studentId])
+}
+
+model TeacherProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  bio       String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupTeachers GroupTeacher[]
+  schedules     Schedule[]
+}
+
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  code        String   @unique
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  students      StudentProfile[]
+  groupTeachers GroupTeacher[]
+  materials     Material[]
+  exams         Exam[]
+  exercises     Exercise[]
+  topics        Topic[]
+  schedules     Schedule[]
+  aiDailyQuizzes AiDailyQuiz[]
+
+  @@index([code])
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  color     String   @default("#6366f1")
+  icon      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  groupTeachers GroupTeacher[]
+  materials     Material[]
+  exams         Exam[]
+  exercises     Exercise[]
+  topics        Topic[]
+  schedules     Schedule[]
+  aiDailyQuizzes AiDailyQuiz[]
+}
+
+// Admin assigns: 1 teacher → 1 subject → 1+ groups
+model GroupTeacher {
+  id         String @id @default(cuid())
+  groupId    String
+  teacherId  String
+  subjectId  String
+  createdAt  DateTime @default(now())
+
+  group   Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  teacher TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subject Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, teacherId, subjectId])
+  @@index([groupId])
+  @@index([teacherId])
+}
+
+// ===== Schedule / Dars jadvali =====
+model Schedule {
+  id         String   @id @default(cuid())
+  groupId    String
+  subjectId  String
+  teacherId  String
+  dayOfWeek  Int      // 1=Dushanba ... 6=Shanba
+  startTime  String   // "09:00"
+  endTime    String   // "10:30"
+  room       String   // "301-xona"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  group   Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subject Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@index([teacherId])
+  @@index([dayOfWeek])
+}
+
+// ===== Material Categories =====
+model MaterialCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  color     String   @default("#6366f1")
+  createdAt DateTime @default(now())
+
+  materials Material[]
+}
+
+// ===== Topics / Mavzular =====
+model Topic {
+  id          String   @id @default(cuid())
+  subjectId   String
+  groupId     String
+  title       String
+  description String?  @db.Text
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subject     Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  group       Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  materials   Material[]
+  exercises   Exercise[]
+  exams       Exam[]
+  independentWorks IndependentWork[]
+
+  @@index([subjectId])
+  @@index([groupId])
+  @@index([order])
+}
+
+// ===== Resource Progress =====
+model ResourceProgress {
+  id          String    @id @default(cuid())
+  studentId   String
+  materialId  String
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  student  StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  material Material       @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, materialId])
+  @@index([studentId])
+  @@index([materialId])
+}
+
+// ===== Comments =====
+model Comment {
+  id         String   @id @default(cuid())
+  userId     String
+  targetType String
+  targetId   String
+  content    String   @db.Text
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, targetId])
+  @@index([userId])
+}
+
+// ===== Independent Work =====
+model IndependentWork {
+  id          String   @id @default(cuid())
+  topicId     String
+  title       String
+  description String   @db.Text
+  dueDate     DateTime
+  totalPoints Int      @default(100)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  topic       Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  submissions IndependentSubmission[]
+
+  @@index([topicId])
+}
+
+model IndependentSubmission {
+  id              String   @id @default(cuid())
+  workId          String
+  studentId       String
+  content         String   @db.Text
+  fileUrl         String?
+  plagiarismScore Float?
+  plagiarismReport String? @db.Text
+  grade           Float?
+  status          String   @default("SUBMITTED")
+  feedback        String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  work    IndependentWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  student StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([workId, studentId])
+  @@index([workId])
+  @@index([studentId])
+}
+
+// ===== Materials / Kutubxona =====
+model Material {
+  id          String   @id @default(cuid())
+  title       String
+  description String?  @db.Text
+  fileUrl     String
+  fileName    String
+  fileType    String
+  fileSize    Int
+  groupId     String
+  subjectId   String
+  topicId     String?
+  categoryId  String?
+  order       Int      @default(0)
+  uploadedBy  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group    Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subject  Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic    Topic?            @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  category MaterialCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  resourceProgress ResourceProgress[]
+  aiQuizQuestions  AiQuizQuestion[]
+
+  @@index([groupId])
+  @@index([subjectId])
+  @@index([topicId])
+  @@index([categoryId])
+}
+
+// ===== Exams =====
+model Exam {
+  id            String   @id @default(cuid())
+  title         String
+  description   String?  @db.Text
+  type          ExamType
+  groupId       String
+  subjectId     String
+  topicId       String?
+  createdBy     String
+  startTime     DateTime
+  endTime       DateTime
+  duration      Int
+  attemptLimit  Int      @default(1)
+  totalPoints   Int      @default(100)
+  isPublished   Boolean  @default(false)
+  requireAllExercises Boolean @default(false)
+  gradingDeadline DateTime? // Auto = endTime + 7 days
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  group       Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subject     Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic       Topic?       @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  questions   Question[]
+  submissions Submission[]
+
+  @@index([groupId])
+  @@index([subjectId])
+  @@index([topicId])
+}
+
+model Question {
+  id            String       @id @default(cuid())
+  examId        String?
+  exerciseId    String?
+  type          QuestionType
+  content       String       @db.Text
+  options       String?      @db.Text
+  correctAnswer String?      @db.Text
+  points        Int          @default(10)
+  order         Int          @default(0)
+  fileUrl       String?      @db.Text
+  fileName      String?      @db.Text
+  hintTopicId   String?
+  createdAt     DateTime     @default(now())
+
+  exam          Exam?        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  exercise      Exercise?    @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  answers       SubmissionAnswer[]
+
+  @@index([examId])
+  @@index([exerciseId])
+}
+
+model Submission {
+  id          String   @id @default(cuid())
+  studentId   String
+  examId      String
+  score       Float?
+  totalPoints Int?
+  status      String   @default("in_progress")
+  startedAt   DateTime @default(now())
+  submittedAt DateTime?
+  gradedAt    DateTime?
+  gradedBy    String?
+  feedback    String?  @db.Text
+  attemptNumber Int    @default(1)
+  flagged     Boolean  @default(false)
+  violations  String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  student StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  exam    Exam              @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers SubmissionAnswer[]
+
+  @@index([studentId])
+  @@index([examId])
+}
+
+model SubmissionAnswer {
+  id           String   @id @default(cuid())
+  submissionId String?
+  exerciseSubId String?
+  questionId   String
+  answer       String?  @db.Text
+  fileUrl      String?
+  isCorrect    Boolean?
+  points       Float?
+  feedback     String?
+  createdAt    DateTime @default(now())
+
+  submission         Submission?         @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  exerciseSubmission ExerciseSubmission? @relation(fields: [exerciseSubId], references: [id], onDelete: Cascade)
+  question           Question            @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([exerciseSubId])
+  @@index([questionId])
+}
+
+// ===== Exercises =====
+model Exercise {
+  id             String   @id @default(cuid())
+  title          String
+  content        String?  @db.Text
+  type           String   @default("TEXT")
+  fileUrl        String?
+  groupId        String
+  subjectId      String
+  topicId        String?
+  createdBy      String
+  dueDate        DateTime?
+  totalPoints    Int      @default(100)
+  order          Int      @default(0)
+  prerequisiteId String?
+  gradingDeadline DateTime? // Auto = dueDate + 7 days
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  group       Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subject     Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic       Topic?     @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  questions   Question[]
+  submissions ExerciseSubmission[]
+
+  @@index([groupId])
+  @@index([subjectId])
+  @@index([topicId])
+  @@index([order])
+}
+
+model ExerciseSubmission {
+  id         String   @id @default(cuid())
+  exerciseId String
+  studentId  String
+  content    String?  @db.Text
+  fileUrl    String?
+  status     String   @default("SUBMITTED")
+  grade      Float?
+  feedback   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  exercise   Exercise           @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  student    StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers    SubmissionAnswer[]
+
+  @@index([exerciseId])
+  @@index([studentId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType @default(GENERAL)
+  title     String
+  content   String
+  isRead    Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  details   String?  @db.Text
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model WebAuthnCredential {
+  id           String   @id @default(cuid())
+  userId       String
+  credentialId String   @unique
+  publicKey    String   @db.Text
+  counter      BigInt   @default(0)
+  deviceType   String   @default("singleDevice")
+  transports   String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([credentialId])
+}
+
+model WebAuthnChallenge {
+  id        String   @id @default(cuid())
+  userId    String?
+  challenge String   @unique
+  type      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([challenge])
+  @@index([expiresAt])
+}
+
+// ===== AI Daily Quizzes =====
+model AiDailyQuiz {
+  id          String   @id @default(cuid())
+  groupId     String
+  subjectId   String
+  date        DateTime @db.Date
+  title       String
+  status      String   @default("ACTIVE") // ACTIVE, ARCHIVED
+  materialIds String?  @db.Text // JSON array of material IDs used
+  generatedBy String   // userId who triggered generation
+  generatedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  group     Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subject   Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions AiQuizQuestion[]
+  submissions AiQuizSubmission[]
+
+  @@unique([groupId, subjectId, date])
+  @@index([groupId])
+  @@index([subjectId])
+  @@index([date])
+}
+
+model AiQuizQuestion {
+  id            String   @id @default(cuid())
+  quizId        String
+  type          String   @default("MULTIPLE_CHOICE") // MULTIPLE_CHOICE, TRUE_FALSE
+  content       String   @db.Text
+  options       String   @db.Text // JSON array
+  correctAnswer String   @db.Text
+  points        Int      @default(10)
+  order         Int      @default(0)
+  bookReference String   @db.Text // e.g. "Matematika asoslari, 3-bob, 45-bet"
+  materialId    String?  // FK to Material
+  weakTopicTag  String?  // e.g. "algebra:quadratic_equations"
+  createdAt     DateTime @default(now())
+
+  quiz     AiDailyQuiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  material Material?     @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  answers  AiQuizAnswer[]
+
+  @@index([quizId])
+  @@index([materialId])
+}
+
+model AiQuizSubmission {
+  id          String   @id @default(cuid())
+  quizId      String
+  studentId   String
+  score       Float
+  totalPoints Int
+  submittedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  quiz    AiDailyQuiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers AiQuizAnswer[]
+
+  @@unique([quizId, studentId])
+  @@index([quizId])
+  @@index([studentId])
+}
+
+model AiQuizAnswer {
+  id           String   @id @default(cuid())
+  submissionId String
+  questionId   String
+  answer       String?  @db.Text
+  isCorrect    Boolean
+  points       Float    @default(0)
+  createdAt    DateTime @default(now())
+
+  submission AiQuizSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  question   AiQuizQuestion   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([questionId])
+}

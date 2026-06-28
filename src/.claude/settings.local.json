@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc *)",
+      "PowerShell(git remote -v; \"---BRANCH---\"; git branch --show-current; \"---VERCEL CLI---\"; \\(Get-Command vercel -ErrorAction SilentlyContinue\\).Source; \"---VERCEL LINK---\"; if \\(Test-Path .vercel\\) { Get-ChildItem .vercel } else { \"no .vercel\" })",
+      "PowerShell(vercel whoami 2>&1)",
+      "PowerShell(vercel env ls 2>&1)",
+      "PowerShell(\"---ENV LS---\")",
+      "PowerShell(try { $r = Invoke-WebRequest -Uri \"https://faceid-eta.vercel.app/api/auth/me\" -UseBasicParsing -TimeoutSec 30; \"STATUS: $\\($r.StatusCode\\)\"; \"BODY: $\\($r.Content\\)\" } catch { $resp = $_.Exception.Response; \"STATUS: $\\($resp.StatusCode.value__\\)\"; $sr = New-Object System.IO.StreamReader\\($resp.GetResponseStream\\(\\)\\); \"BODY: $\\($sr.ReadToEnd\\(\\)\\)\" })",
+      "Bash(echo \"TYPECHECK DONE exit=$?\")",
+      "Bash(echo \"TYPECHECK exit=$?\")",
+      "PowerShell(npx tsc --noEmit -p tsconfig.json 2>&1 | Where-Object { $_ -notmatch 'npm notice' }; \"EXIT: $LASTEXITCODE\")",
+      "Bash(npm install *)"
+    ]
+  }
+}

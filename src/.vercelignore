@@ -1,0 +1,12 @@
+# Separate services / prototypes that are NOT part of the Next.js build
+face-auth-module/
+python-service/
+
+# Secrets — provided via Vercel env vars, never shipped in the deploy bundle
+.env
+.env.*
+
+# Local-only artifacts
+public/uploads/
+*.md
+!README.md
